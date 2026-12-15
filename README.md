@@ -2,6 +2,8 @@
 
 Discover and run CMocka tests in VS Code's Testing view. Tests appear in a source-directory tree, and assertion failures link to their source lines.
 
+Download the VSIX from [GitHub Releases](https://github.com/KoenigJCS/cmocka-test-viewer/releases), then use **Extensions: Install from VSIX...** in VS Code.
+
 ## Setup
 
 1. Open and trust a workspace containing a CMake project with CMocka tests.
@@ -46,4 +48,8 @@ Coverage counters are isolated per run; existing `.gcda` files are not changed. 
 - Discovery recognizes `cmocka_unit_test` and its setup, teardown, and prestate variants, but does not evaluate preprocessor conditions or custom registration macros.
 - Executables must support CMocka's environment filters and standard output. Source changes require a rebuild to update executable line numbers.
 - Check the **CMocka Test Viewer** output channel for discovery and build errors. Invalid regexes, missing tools, and unavailable build databases are reported there or in the test result.
+
+## Releasing
+
+Set the version in `package.json` and `package-lock.json`, commit it, and push a matching tag such as `v0.0.1`. GitHub Actions tests and packages the extension, then creates a release with its VSIX attached. Tags containing a prerelease suffix create prereleases. The workflow needs Actions permission to write repository contents.
 

@@ -1,5 +1,6 @@
 {
   "name": "cmocka-test-viewer",
+  "publisher": "KoenigJCS",
   "displayName": "Cmocka Test Viewer",
   "description": "Lets VSCode Testing window see & run Cmocka tests",
   "version": "0.0.1",
@@ -98,7 +99,8 @@
     "eslint": "^10.5.0",
     "typescript": "^6.0.3",
     "@vscode/test-cli": "^0.0.15",
-    "@vscode/test-electron": "^3.0.0"
+    "@vscode/test-electron": "^3.0.0",
+    "@vscode/vsce": "^4.1.1"
   },
   "overrides": {
     "diff": "^8.0.4",
