@@ -1,0 +1,54 @@
+# CMocka Test Viewer
+
+Discover and run CMocka tests in VS Code's Testing view. Tests appear in a source-directory tree, and assertion failures link to their source lines.
+
+## Setup
+
+1. Open and trust a workspace containing a CMake project with CMocka tests.
+2. Configure a native build with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`.
+3. If the build directory is not `build`, set `cmockaTestViewer.buildDirectories`.
+4. Open Testing and refresh, or run **CMocka: Refresh Tests** after changing sources or CMake configuration.
+
+The extension does not configure CMake. It maps registered cases to targets using `compile_commands.json`. A suite with no unique target is reported as an error when run.
+
+## Running tests
+
+**Build and Run** builds the selected target and runs the selected cases. A single case is filtered with `CMOCKA_TEST_FILTER`, including in CMake post-build commands; CMake may still build dependencies or run other build commands. A complete suite runs together, preserving its ordering and group setup/teardown. Tests that depend on earlier cases may need the whole suite.
+
+If a post-build test fails and Make deletes the executable, the extension reports the failure from its own build output. It cannot read output from a separate CMake Tools build or terminal task. Use **Run without building** for an existing executable.
+
+Assertions appear at the reported source line and in Problems. Go to Test opens the first reported failure; a passing rerun returns it to its registration. Rerunning clears that test's diagnostics; refreshing clears all CMocka diagnostics.
+
+## Settings
+
+All settings use the `cmockaTestViewer.` prefix and can be set per workspace folder:
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `buildDirectories` | `["build"]` | Build directories containing `compile_commands.json`, relative to the workspace folder or absolute. |
+| `sourceInclude` | `**/*.{c,cc,cpp,cxx}` | Workspace-relative VS Code glob for source discovery. |
+| `sourceExclude` | `**/{build,build_*,node_modules,.git}/**` | Workspace-relative exclusion glob; empty disables exclusions. |
+| `cmakePath` | `cmake` | CMake executable on `PATH` or an absolute path. |
+| `gcovPath` | `gcov` | Matching GCC gcov executable on `PATH` or an absolute path. |
+| `tree_folder_hidden` | `(^\|/)test$` | JavaScript regex for directory paths to hide in the tree. |
+| `tree_file_hidden` | `(^\|/)test/main\.c$` | JavaScript regex for file paths to hide in the tree. |
+
+Tree patterns match workspace-relative paths with `/` separators; an empty regex shows all nodes of that type. Hidden nodes promote their children. Settings changes refresh discovery.
+
+## Coverage
+
+The **Coverage (gcov)** profile shows line coverage in Testing and the editor. Build tests and dependencies with GCC `--coverage`, select that build directory, and use the matching gcov. For example, configure with `-DCMAKE_C_FLAGS="--coverage -O0 -g" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON`. Use one build per suite to avoid ambiguous targets.
+
+Coverage counters are isolated per run; existing `.gcda` files are not changed. Coverage requires local native GCC/gcov builds on Unix-like systems; Clang, embedded targets, and per-test coverage attribution are not supported.
+
+## Limitations and troubleshooting
+
+- Discovery recognizes `cmocka_unit_test` and its setup, teardown, and prestate variants, but does not evaluate preprocessor conditions or custom registration macros.
+- Executables must support CMocka's environment filters and standard output. Source changes require a rebuild to update executable line numbers.
+- Check the **CMocka Test Viewer** output channel for discovery and build errors. Invalid regexes, missing tools, and unavailable build databases are reported there or in the test result.
+
+## Development
+
+Run `npm install`, then `npm test` with a current Node.js version for compile, lint, and extension-host tests. Integration tests require CMake, GCC, gcov, Make, and CMocka development headers and library. Press F5 to launch an Extension Development Host.
+
+[`src/parsing.ts`](src/parsing.ts) handles registration, compile-database, and output parsing; [`src/extension.ts`](src/extension.ts) connects results to VS Code; [`src/coverage.ts`](src/coverage.ts) collects gcov data.

@@ -1,0 +1,103 @@
+{
+  "name": "cmocka-test-viewer",
+  "displayName": "Cmocka Test Viewer",
+  "description": "Lets VSCode Testing window see & run Cmocka tests",
+  "version": "0.0.1",
+  "engines": {
+    "vscode": "^1.150.0"
+  },
+  "categories": [
+    "Testing"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Test discovery is available, but running tests requires a trusted workspace."
+    }
+  },
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "cmockaTestViewer.refresh",
+        "title": "CMocka: Refresh Tests"
+      }
+    ],
+    "configuration": {
+      "title": "CMocka Test Viewer",
+      "properties": {
+        "cmockaTestViewer.buildDirectories": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": ["build"],
+          "scope": "resource",
+          "description": "CMake build directories containing compile_commands.json, relative to the workspace folder or absolute."
+        },
+        "cmockaTestViewer.sourceInclude": {
+          "type": "string",
+          "minLength": 1,
+          "default": "**/*.{c,cc,cpp,cxx}",
+          "scope": "resource",
+          "description": "Workspace-relative VS Code glob for source files to scan for CMocka registrations."
+        },
+        "cmockaTestViewer.sourceExclude": {
+          "type": "string",
+          "default": "**/{build,build_*,node_modules,.git}/**",
+          "scope": "resource",
+          "description": "Workspace-relative VS Code glob for paths excluded from discovery. An empty string disables exclusions."
+        },
+        "cmockaTestViewer.cmakePath": {
+          "type": "string",
+          "minLength": 1,
+          "default": "cmake",
+          "scope": "resource",
+          "description": "CMake executable name on PATH or an absolute path, used to build test targets."
+        },
+        "cmockaTestViewer.gcovPath": {
+          "type": "string",
+          "minLength": 1,
+          "default": "gcov",
+          "scope": "resource",
+          "description": "Gcov executable name on PATH or an absolute path, matching the compiler used for coverage."
+        },
+        "cmockaTestViewer.tree_folder_hidden": {
+          "type": "string",
+          "default": "(^|/)test$",
+          "scope": "resource",
+          "description": "Regular expression matching workspace-relative directory paths to hide in the test tree. An empty string disables hiding."
+        },
+        "cmockaTestViewer.tree_file_hidden": {
+          "type": "string",
+          "default": "(^|/)test/main\\.c$",
+          "scope": "resource",
+          "description": "Regular expression matching workspace-relative source file paths to hide in the test tree. An empty string disables hiding."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile && npm run lint",
+    "lint": "eslint src",
+    "test": "vscode-test"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.150.0",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "24.x",
+    "typescript-eslint": "^8.61.1",
+    "eslint": "^10.5.0",
+    "typescript": "^6.0.3",
+    "@vscode/test-cli": "^0.0.15",
+    "@vscode/test-electron": "^3.0.0"
+  },
+  "overrides": {
+    "diff": "^8.0.4",
+    "serialize-javascript": "^7.0.6"
+  }
+}
