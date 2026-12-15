@@ -47,8 +47,3 @@ Coverage counters are isolated per run; existing `.gcda` files are not changed. 
 - Executables must support CMocka's environment filters and standard output. Source changes require a rebuild to update executable line numbers.
 - Check the **CMocka Test Viewer** output channel for discovery and build errors. Invalid regexes, missing tools, and unavailable build databases are reported there or in the test result.
 
-## Development
-
-Run `npm install`, then `npm test` with a current Node.js version for compile, lint, and extension-host tests. Integration tests require CMake, GCC, gcov, Make, and CMocka development headers and library. Press F5 to launch an Extension Development Host.
-
-[`src/parsing.ts`](src/parsing.ts) handles registration, compile-database, and output parsing; [`src/extension.ts`](src/extension.ts) connects results to VS Code; [`src/coverage.ts`](src/coverage.ts) collects gcov data.
