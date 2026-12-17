@@ -3,7 +3,7 @@
   "publisher": "KoenigJCS",
   "displayName": "Cmocka Test Viewer",
   "description": "Lets VSCode Testing window see & run Cmocka tests",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "engines": {
     "vscode": "^1.150.0"
   },
@@ -67,6 +67,12 @@
           "default": "gcov",
           "scope": "resource",
           "description": "Gcov executable name on PATH or an absolute path, matching the compiler used for coverage."
+        },
+        "cmockaTestViewer.cygwinRoot": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Cygwin install folder, e.g. C:\\cygwin64. Set this when tests are built with Cygwin CMake and GCC. Empty disables Cygwin support."
         },
         "cmockaTestViewer.tree_folder_hidden": {
           "type": "string",

@@ -41,6 +41,7 @@ add_custom_command(TARGET test POST_BUILD COMMAND test)
 			const result = await runProcess('cmake', ['--build', build, '--target', 'test', '--parallel', '1'], build, env, token.token);
 			assert.notStrictEqual(result.exitCode, 0);
 			const parsed = parseTestOutput(result.text);
+			assert.ok(parsed.get('first')?.failures.length, result.text);
 			assert.strictEqual(parsed.get('first')?.failures[0].line, 5);
 			assert.strictEqual(parsed.get('second')?.failures[0].line, 6);
 			await assert.rejects(fs.access(path.join(build, 'test')));
@@ -68,7 +69,7 @@ add_custom_command(TARGET test POST_BUILD COMMAND test)
 		}
 	});
 
-	test('builds and runs only the selected case, whether relinked or up to date', async function () {
+	test('does not filter post-build tests and filters an up-to-date executable', async function () {
 		if (process.platform !== 'linux') { this.skip(); }
 		this.timeout(30000);
 		const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cmocka-filter-build-test-'));
@@ -76,7 +77,8 @@ add_custom_command(TARGET test POST_BUILD COMMAND test)
 		const token = new vscode.CancellationTokenSource();
 		try {
 			const build = path.join(directory, 'build');
-			await fs.writeFile(path.join(directory, 'main.c'), `#include <stdarg.h>
+			const source = path.join(directory, 'main.c');
+			const sourceText = `#include <stdarg.h>
 #include <stddef.h>
 #include <setjmp.h>
 #include <cmocka.h>
@@ -86,7 +88,8 @@ int main(void) {
  const struct CMUnitTest tests[] = { cmocka_unit_test(broken), cmocka_unit_test(good) };
  return cmocka_run_group_tests(tests, NULL, NULL);
 }
-`);
+`;
+			await fs.writeFile(source, sourceText);
 			await fs.writeFile(path.join(directory, 'CMakeLists.txt'), `cmake_minimum_required(VERSION 3.16)
 project(test C)
 add_executable(test main.c)
@@ -113,20 +116,27 @@ add_custom_command(TARGET test POST_BUILD COMMAND test)
 			await buildAndExecute(executable, build, [broken], 'broken', run, token.token, diagnostics, undefined, cmakeWrapper);
 			assert.strictEqual(await fs.readFile(cmakeMarker, 'utf8'), 'used');
 			assert.strictEqual(states.get('broken'), 'failed');
-			assert.strictEqual(parseTestOutput(output).has('good'), false);
+			assert.strictEqual(parseTestOutput(output).get('good')?.status, 'passed');
 			await assert.rejects(fs.access(executable));
 
 			output = '';
 			await buildAndExecute(executable, build, [good], 'good', run, token.token, diagnostics);
-			assert.strictEqual(states.get('good'), 'passed');
-			assert.strictEqual(parseTestOutput(output).has('broken'), false);
+			assert.strictEqual(states.get('good'), 'errored');
+			assert.strictEqual(parseTestOutput(output).get('broken')?.status, 'failed');
 			assert.strictEqual((output.match(/\[ RUN\s+\] good/g) ?? []).length, 1);
+			await assert.rejects(fs.access(executable));
+
+			await fs.writeFile(source, sourceText.replace('assert_int_equal(1, 2)', 'assert_int_equal(1, 1)'));
+			output = '';
+			await buildAndExecute(executable, build, [good], 'good', run, token.token, diagnostics);
+			assert.strictEqual(states.get('good'), 'passed');
+			assert.strictEqual(parseTestOutput(output).get('broken')?.status, 'passed');
 			await fs.access(executable);
 
 			output = '';
 			await buildAndExecute(executable, build, [good], 'good', run, token.token, diagnostics);
 			assert.strictEqual(states.get('good'), 'passed');
-			assert.strictEqual(parseTestOutput(output).has('broken'), false);
+			assert.strictEqual(parseTestOutput(output).has('broken'), false, output);
 			assert.strictEqual((output.match(/\[ RUN\s+\] good/g) ?? []).length, 1);
 		} finally {
 			token.dispose();

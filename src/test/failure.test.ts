@@ -88,4 +88,49 @@ suite('CMocka failure locations', () => {
 			controller.dispose();
 		}
 	});
+
+	test('translates Cygwin assertion locations on Windows', async function () {
+		if (process.platform !== 'win32') { this.skip(); }
+		const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'cmocka-cygwin-failure-'));
+		const controller = vscode.tests.createTestController('cygwin-failure-test', 'Cygwin failure test');
+		try {
+			const source = path.join(directory, 'home', 'source.c');
+			await fs.mkdir(path.dirname(source), { recursive: true });
+			await fs.writeFile(source, 'assert_true(0);\n');
+			const item = controller.createTestItem('example', 'example');
+			const diagnostics = new Map<string, { uri: vscode.Uri; diagnostic: vscode.Diagnostic }[]>();
+			const run = controller.createTestRun(new vscode.TestRunRequest([item]));
+			try {
+				await reportOutput(path.join(directory, 'test.exe'), [item], run, diagnostics, {
+					text: '[ RUN      ] example\n[  ERROR   ] --- failed\n[   LINE   ] --- /home/source.c:1: error: Failure!\n[  FAILED  ] example\n',
+					exitCode: 1, signal: null
+				}, undefined, 'CMocka', directory);
+			} finally { run.end(); }
+			assert.strictEqual(diagnostics.get(item.id)?.[0].uri.fsPath.toLowerCase(), source.toLowerCase());
+			assert.match(diagnostics.get(item.id)?.[0].diagnostic.message ?? '', /assert_true\(0\)/);
+		} finally {
+			controller.dispose();
+			await fs.rm(directory, { recursive: true, force: true });
+		}
+	});
+
+	test('reports an unselected post-build failure instead of passing the selection', async () => {
+		const controller = vscode.tests.createTestController('unselected-build-failure', 'Build failure test');
+		try {
+			const item = controller.createTestItem('good', 'good');
+			let state = '';
+			const run = {
+				appendOutput: () => {},
+				passed: () => { state = 'passed'; },
+				failed: () => { state = 'failed'; },
+				skipped: () => { state = 'skipped'; },
+				errored: () => { state = 'errored'; }
+			};
+			await reportOutput('test', [item], run, new Map(), {
+				text: '[ RUN      ] broken\n[  FAILED  ] broken\n[ RUN      ] good\n[       OK ] good\n',
+				exitCode: 1, signal: null
+			}, undefined, 'CMake build');
+			assert.strictEqual(state, 'errored');
+		} finally { controller.dispose(); }
+	});
 });

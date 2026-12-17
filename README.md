@@ -6,7 +6,7 @@ Download the VSIX from [GitHub Releases](https://github.com/KoenigJCS/cmocka-tes
 
 ## Setup
 
-1. Open and trust a workspace containing a CMake project with CMocka tests.
+1. Open and trust a workspace containing a CMake project with CMocka 2.x tests.
 2. Configure a native build with `-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`.
 3. If the build directory is not `build`, set `cmockaTestViewer.buildDirectories`.
 4. Open Testing and refresh, or run **CMocka: Refresh Tests** after changing sources or CMake configuration.
@@ -15,7 +15,7 @@ The extension does not configure CMake. It maps registered cases to targets usin
 
 ## Running tests
 
-**Build and Run** builds the selected target and runs the selected cases. A single case is filtered with `CMOCKA_TEST_FILTER`, including in CMake post-build commands; CMake may still build dependencies or run other build commands. A complete suite runs together, preserving its ordering and group setup/teardown. Tests that depend on earlier cases may need the whole suite.
+**Build and Run** builds the selected target and runs the selected cases. CMake post-build commands run without a test filter, so a rebuild may run the entire suite and fail because of an unselected test. If the build did not already run the selected cases, a single case is run with `CMOCKA_TEST_FILTER`. A complete suite runs together, preserving its ordering and group setup/teardown. Tests that depend on earlier cases may need the whole suite.
 
 If a post-build test fails and Make deletes the executable, the extension reports the failure from its own build output. It cannot read output from a separate CMake Tools build or terminal task. Use **Run without building** for an existing executable.
 
@@ -32,6 +32,7 @@ All settings use the `cmockaTestViewer.` prefix and can be set per workspace fol
 | `sourceExclude` | `**/{build,build_*,node_modules,.git}/**` | Workspace-relative exclusion glob; empty disables exclusions. |
 | `cmakePath` | `cmake` | CMake executable on `PATH` or an absolute path. |
 | `gcovPath` | `gcov` | Matching GCC gcov executable on `PATH` or an absolute path. |
+| `cygwinRoot` | `""` | Windows only: Cygwin installation directory (for example `C:\cygwin64`); adds its `bin` to the process `PATH` and translates Cygwin paths. |
 | `tree_folder_hidden` | `(^\|/)test$` | JavaScript regex for directory paths to hide in the tree. |
 | `tree_file_hidden` | `(^\|/)test/main\.c$` | JavaScript regex for file paths to hide in the tree. |
 
@@ -46,7 +47,8 @@ Coverage counters are isolated per run; existing `.gcda` files are not changed. 
 ## Limitations and troubleshooting
 
 - Discovery recognizes `cmocka_unit_test` and its setup, teardown, and prestate variants, but does not evaluate preprocessor conditions or custom registration macros.
-- Executables must support CMocka's environment filters and standard output. Source changes require a rebuild to update executable line numbers.
+- Executables must support CMocka's environment filters and standard output (CMocka 2.x). Older versions do not support the required test filters. Source changes require a rebuild to update executable line numbers.
+- Cygwin path translation supports the default root, `/cygdrive/<drive>`, `/usr/bin`, and `/usr/lib` mappings, but not custom `/etc/fstab` mounts.
 - Check the **CMocka Test Viewer** output channel for discovery and build errors. Invalid regexes, missing tools, and unavailable build databases are reported there or in the test result.
 
 ## Releasing

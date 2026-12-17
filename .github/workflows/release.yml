@@ -24,9 +24,18 @@ jobs:
           node -e 'if (process.env.RELEASE_TAG !== `v${require("./package.json").version}`) { console.error("Tag must match v<package.json version>"); process.exit(1); }'
       - run: npm ci
       - name: Install test dependencies
-        run: sudo apt-get update && sudo apt-get install -y cmake gcc libcmocka-dev make xauth xvfb
+        run: |
+          sudo apt-get update && sudo apt-get install -y cmake gcc make xauth xvfb
+          curl -fsSL https://deb.debian.org/debian/pool/main/c/cmocka/cmocka_2.0.5.orig.tar.xz -o "$RUNNER_TEMP/cmocka.tar.xz"
+          echo '84303d93cff31654a52deb500b2593dac188abd4420bafa9cf7ed346670368c1  '"$RUNNER_TEMP/cmocka.tar.xz" | sha256sum -c -
+          tar -xf "$RUNNER_TEMP/cmocka.tar.xz" -C "$RUNNER_TEMP"
+          cmake -S "$RUNNER_TEMP/cmocka-2.0.5" -B "$RUNNER_TEMP/cmocka-build" -DUNIT_TESTING=OFF -DWITH_EXAMPLES=OFF
+          cmake --build "$RUNNER_TEMP/cmocka-build" --target cmocka
+          echo "C_INCLUDE_PATH=$RUNNER_TEMP/cmocka-2.0.5/include" >> "$GITHUB_ENV"
+          echo "LIBRARY_PATH=$RUNNER_TEMP/cmocka-build/src" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$RUNNER_TEMP/cmocka-build/src" >> "$GITHUB_ENV"
       - name: Test
-        run: xvfb-run -a npm test
+        run: xvfb-run -a npm test -- --timeout 30000
       - name: Package extension
         env:
           RELEASE_TAG: ${{ github.ref_name }}

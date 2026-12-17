@@ -3,6 +3,7 @@ import * as path from 'path';
 import { spawn } from 'child_process';
 import { discoverCases, executableForEntry, parseTestRun, CompileEntry, TestCase } from './parsing';
 import { CoverageRun } from './coverage';
+import { toHostPath, toolEnvironment } from './cygwin';
 
 interface Suite {
 	items: vscode.TestItem[];
@@ -19,6 +20,12 @@ interface BuildTarget {
 interface ToolPaths {
 	cmake: string;
 	gcov: string;
+	cygwinRoot?: string;
+}
+
+export function sourceKey(file: string): string {
+	const resolved = path.resolve(file);
+	return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
 interface WorkspaceSettings {
@@ -174,7 +181,7 @@ export function activate(context: vscode.ExtensionContext) {
 				sourceExclude: config.get<string>('sourceExclude', '**/{build,build_*,node_modules,.git}/**'),
 				hiddenFolders: parsePattern('tree_folder_hidden'),
 				hiddenFiles: parsePattern('tree_file_hidden'),
-				tools: { cmake, gcov }
+				tools: { cmake, gcov, cygwinRoot: process.platform === 'win32' ? config.get<string>('cygwinRoot', '') : undefined }
 			};
 			return { folder, settings };
 		});
@@ -189,10 +196,12 @@ export function activate(context: vscode.ExtensionContext) {
 				try {
 					const entries: CompileEntry[] = JSON.parse(Buffer.from(await vscode.workspace.fs.readFile(database)).toString('utf8'));
 					if (!Array.isArray(entries)) { throw new Error('Expected an array'); }
-					for (const entry of entries) {
+					for (const raw of entries) {
+						if (!raw || typeof raw.directory !== 'string' || typeof raw.file !== 'string') { continue; }
+						const entry = { ...raw, directory: toHostPath(raw.directory, settings.tools.cygwinRoot), file: toHostPath(raw.file, settings.tools.cygwinRoot) };
 						const executable = executableForEntry(entry, path.dirname(database.fsPath));
 						if (!executable) { continue; }
-						const source = path.resolve(entry.directory, entry.file);
+						const source = sourceKey(path.resolve(entry.directory, entry.file));
 						const candidates = binaries.get(source) ?? new Map<string, BuildTarget>();
 						candidates.set(executable, { executable, buildDirectory: path.dirname(database.fsPath) });
 						binaries.set(source, candidates);
@@ -208,7 +217,7 @@ export function activate(context: vscode.ExtensionContext) {
 					const text = Buffer.from(await vscode.workspace.fs.readFile(file)).toString('utf8');
 					const cases = discoverCases(text);
 					if (!cases.length) { continue; }
-					const targets = binaries.get(file.fsPath) ?? new Map<string, BuildTarget>();
+					const targets = binaries.get(sourceKey(file.fsPath)) ?? new Map<string, BuildTarget>();
 					const candidates = [...targets.values()];
 					const suiteId = `workspace:${folder.uri.toString()}:suite:${file.toString()}`;
 					const suite = addSuite(controller, folder, file, cases, candidates, settings.hiddenFolders, settings.hiddenFiles, settings.tools);
@@ -273,12 +282,12 @@ export function activate(context: vscode.ExtensionContext) {
 					for (const item of group) { run.started(item); }
 					const filter = group.length === 1 ? group[0].label : undefined;
 					if (build) {
-						await buildAndExecute(suite.target.executable, suite.target.buildDirectory, group, filter, run, token, testDiagnostics, relocate, suite.tools.cmake);
+						await buildAndExecute(suite.target.executable, suite.target.buildDirectory, group, filter, run, token, testDiagnostics, relocate, suite.tools.cmake, suite.tools.cygwinRoot);
 						updateDiagnostics();
 						continue;
 					}
 					const coverageEnv = coverage ? await coverage.environment(suite.tools.gcov) : undefined;
-					await execute(suite.target.executable, group, filter, run, token, testDiagnostics, coverageEnv, relocate);
+					await execute(suite.target.executable, group, filter, run, token, testDiagnostics, coverageEnv, relocate, suite.tools.cygwinRoot);
 					updateDiagnostics();
 				}
 			}
@@ -312,13 +321,12 @@ type RunReporter = Pick<vscode.TestRun, 'appendOutput' | 'passed' | 'failed' | '
 type TestDiagnostics = Map<string, { uri: vscode.Uri; diagnostic: vscode.Diagnostic }[]>;
 type Relocate = (item: vscode.TestItem, location?: vscode.Location) => vscode.TestItem;
 
-export async function buildAndExecute(executable: string, buildDirectory: string, items: vscode.TestItem[], filter: string | undefined, run: RunReporter, token: vscode.CancellationToken, testDiagnostics: TestDiagnostics, relocate?: Relocate, cmake = 'cmake'): Promise<void> {
-	const env: NodeJS.ProcessEnv = { ...process.env, CMOCKA_MESSAGE_OUTPUT: 'STDOUT' };
+export async function buildAndExecute(executable: string, buildDirectory: string, items: vscode.TestItem[], filter: string | undefined, run: RunReporter, token: vscode.CancellationToken, testDiagnostics: TestDiagnostics, relocate?: Relocate, cmake = 'cmake', cygwinRoot?: string): Promise<void> {
+	const env: NodeJS.ProcessEnv = { ...toolEnvironment(cygwinRoot), CMOCKA_MESSAGE_OUTPUT: 'STDOUT' };
 	delete env.CMOCKA_TEST_FILTER;
 	delete env.CMOCKA_SKIP_FILTER;
-	if (filter) { env.CMOCKA_TEST_FILTER = filter; }
 	const target = path.basename(executable, process.platform === 'win32' ? '.exe' : '');
-	const result = await runProcess(cmake, ['--build', buildDirectory, '--target', target, '--parallel', '1'], buildDirectory, env, token);
+	const result = await runProcess(cmake, ['--build', '.', '--target', target, '--parallel', '1'], buildDirectory, env, token);
 	if (result.text) { run.appendOutput(result.text.replace(/\r?\n/g, '\r\n')); }
 	if (token.isCancellationRequested) {
 		for (const item of items) { run.skipped(item); }
@@ -326,14 +334,14 @@ export async function buildAndExecute(executable: string, buildDirectory: string
 	}
 	const parsed = parseTestRun(result.text).results;
 	if (result.failure || result.exitCode !== 0 || result.signal || items.every(item => parsed.has(item.label))) {
-		await reportOutput(executable, items, run, testDiagnostics, result, relocate, 'CMake build');
+		await reportOutput(executable, items, run, testDiagnostics, result, relocate, 'CMake build', cygwinRoot);
 		return;
 	}
-	await execute(executable, items, filter, run, token, testDiagnostics, undefined, relocate);
+	await execute(executable, items, filter, run, token, testDiagnostics, undefined, relocate, cygwinRoot);
 }
 
-export async function execute(executable: string, items: vscode.TestItem[], filter: string | undefined, run: RunReporter, token: vscode.CancellationToken, testDiagnostics: TestDiagnostics, coverageEnv?: NodeJS.ProcessEnv, relocate?: Relocate): Promise<void> {
-	const env: NodeJS.ProcessEnv = { ...process.env, ...coverageEnv, CMOCKA_MESSAGE_OUTPUT: 'STDOUT' };
+export async function execute(executable: string, items: vscode.TestItem[], filter: string | undefined, run: RunReporter, token: vscode.CancellationToken, testDiagnostics: TestDiagnostics, coverageEnv?: NodeJS.ProcessEnv, relocate?: Relocate, cygwinRoot?: string): Promise<void> {
+	const env: NodeJS.ProcessEnv = { ...toolEnvironment(cygwinRoot), ...coverageEnv, CMOCKA_MESSAGE_OUTPUT: 'STDOUT' };
 	delete env.CMOCKA_TEST_FILTER;
 	delete env.CMOCKA_SKIP_FILTER;
 	if (filter) { env.CMOCKA_TEST_FILTER = filter; }
@@ -343,7 +351,7 @@ export async function execute(executable: string, items: vscode.TestItem[], filt
 		for (const item of items) { run.skipped(item); }
 		return;
 	}
-	await reportOutput(executable, items, run, testDiagnostics, result, relocate);
+	await reportOutput(executable, items, run, testDiagnostics, result, relocate, 'CMocka', cygwinRoot);
 }
 
 interface ProcessResult {
@@ -377,17 +385,20 @@ export async function runProcess(command: string, args: string[], cwd: string, e
 	return { text, failure, exitCode, signal };
 }
 
-export async function reportOutput(executable: string, items: vscode.TestItem[], run: RunReporter, testDiagnostics: TestDiagnostics, processResult: ProcessResult, relocate?: Relocate, operation = 'CMocka'): Promise<void> {
+export async function reportOutput(executable: string, items: vscode.TestItem[], run: RunReporter, testDiagnostics: TestDiagnostics, processResult: ProcessResult, relocate?: Relocate, operation = 'CMocka', cygwinRoot?: string): Promise<void> {
 	const { text, failure, exitCode, signal } = processResult;
 	const { results, incompleteTest } = parseTestRun(text);
 	const hasFailure = [...results.values()].some(result => result.status === 'failed');
+	const selected = new Set(items.map(item => item.label));
+	const otherBuildFailure = operation === 'CMake build' && exitCode !== 0 &&
+		[...results].some(([name, result]) => !selected.has(name) && result.status === 'failed');
 	for (const item of items) {
 		const result = results.get(item.label);
 		if (failure) { run.errored(relocate?.(item) ?? item, new vscode.TestMessage(failure)); }
 		else if (result?.status === 'failed') {
 			const locations = result.failures;
 			const messages = await Promise.all(locations.map(async location => {
-				const uri = vscode.Uri.file(path.resolve(path.dirname(executable), location.file));
+				const uri = vscode.Uri.file(path.resolve(path.dirname(executable), toHostPath(location.file, cygwinRoot)));
 				const position = new vscode.Position(location.line - 1, 0);
 				let range = new vscode.Range(position, new vscode.Position(location.line - 1, 1));
 				let assertion = '';
@@ -413,6 +424,7 @@ export async function reportOutput(executable: string, items: vscode.TestItem[],
 			run.failed(target, messages.length ? messages.map(value => value.message) : new vscode.TestMessage(text || 'CMocka reported a failure.'));
 		}
 		else if (result?.status === 'skipped') { run.skipped(relocate?.(item) ?? item); }
+		else if (otherBuildFailure) { run.errored(relocate?.(item) ?? item, new vscode.TestMessage(`CMake post-build tests failed outside the selection.\n${text}`)); }
 		else if (result?.status === 'passed' && ((!signal && (exitCode === 0 || hasFailure)) || !!incompleteTest)) { run.passed(relocate?.(item) ?? item); }
 		else { run.errored(relocate?.(item) ?? item, new vscode.TestMessage(`${operation} did not complete successfully (exit ${exitCode}, signal ${signal}).\n${text}`)); }
 	}
